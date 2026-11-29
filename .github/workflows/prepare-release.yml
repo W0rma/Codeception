@@ -1,0 +1,105 @@
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 5.3.8. Defaults to the next patch version.'
+        required: false
+
+name: prepare release
+
+concurrency:
+  group: prepare-release
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  prepare-release:
+    name: Open release pull request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Determine version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          CURRENT=$(sed -nE "s/^ *public const VERSION = '([^']+)';/\1/p" src/Codeception/Codecept.php)
+          if [[ ! "$CURRENT" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "Could not read the current version from Codecept.php" >&2
+            exit 1
+          fi
+          VERSION=${INPUT_VERSION:-${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))}
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version '$VERSION', expected a version like 5.3.8" >&2
+            exit 1
+          fi
+          if [[ "$(printf '%s\n' "$CURRENT" "$VERSION" | sort -V | tail -n1)" != "$VERSION" || "$CURRENT" == "$VERSION" ]]; then
+            echo "Version $VERSION must be greater than the current version $CURRENT" >&2
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$VERSION" > /dev/null; then
+            echo "Tag $VERSION already exists" >&2
+            exit 1
+          fi
+          {
+            echo "VERSION=$VERSION"
+            echo "PREVIOUS_TAG=$(git describe --tags --abbrev=0)"
+            echo "CHANGELOG=CHANGELOG-${VERSION%%.*}.x.md"
+          } >> "$GITHUB_ENV"
+
+      # Uses GitHub's generated release notes, without the "New Contributors" section and with short PR references
+      - name: Generate changelog entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$VERSION" -f target_commitish=main -f previous_tag_name="$PREVIOUS_TAG" --jq .body \
+            | tr -d '\r' \
+            | awk '/^## New Contributors/ { exit } /^\* / { print }' \
+            | sed -E "s~https://github\.com/$GITHUB_REPOSITORY/pull/([0-9]+)~#\1~g" \
+            > "$RUNNER_TEMP/entries.md"
+          if [[ ! -s "$RUNNER_TEMP/entries.md" ]]; then
+            echo "No pull requests were merged since $PREVIOUS_TAG" >&2
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/entries.md"
+
+      - name: Update changelog and version
+        run: |
+          if [[ ! -f "$CHANGELOG" ]]; then
+            echo "$CHANGELOG does not exist" >&2
+            exit 1
+          fi
+          { printf '#### %s\n\n' "$VERSION"; cat "$RUNNER_TEMP/entries.md"; echo; cat "$CHANGELOG"; } > "$RUNNER_TEMP/changelog.md"
+          mv "$RUNNER_TEMP/changelog.md" "$CHANGELOG"
+          sed -i -E "s/^( *public const VERSION = ')[^']+(';)/\1$VERSION\2/" src/Codeception/Codecept.php
+          git diff --exit-code --quiet src/Codeception/Codecept.php && { echo "Could not update Codecept::VERSION" >&2; exit 1; }
+          git diff
+
+      # Pull requests opened with GITHUB_TOKEN don't trigger the build workflow. Only the changelog and the version
+      # constant are changed, so no build is needed.
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "release/$VERSION"
+          git commit -am "$VERSION"
+          git push origin "release/$VERSION"
+          gh pr create --base main --head "release/$VERSION" --title "$VERSION" --body "$(cat <<EOF
+          Release $VERSION. Changes since $PREVIOUS_TAG:
+
+          $(cat "$RUNNER_TEMP/entries.md")
+
+          Please review the entries in \`$CHANGELOG\` before merging and remove or reword them if needed. The section is used as body of the GitHub release and shows up in the changelog on codeception.com.
+
+          Merging this pull request creates the tag and the GitHub release, builds the phar and pushes the Docker images.
+          EOF
+          )"

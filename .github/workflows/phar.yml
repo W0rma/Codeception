@@ -6,6 +6,13 @@ on:
       tag:
         description: 'Release tag to build the phar for, e.g. 5.3.7'
         required: true
+  # called by release.yml, as releases created with GITHUB_TOKEN don't trigger the release event
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Release tag to build the phar for, e.g. 5.3.7'
+        required: true
+        type: string
 
 name: phar
 
@@ -22,8 +29,9 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
-      # build.sh and box.json come from the checked out ref: the release tag for release events, the selected
-      # branch for workflow_dispatch. Use workflow_dispatch to rebuild a release with a fixed build config.
+      # build.sh and box.json come from the checked out ref: the release tag for release events, the released
+      # commit when called by release.yml, the selected branch for workflow_dispatch. Use workflow_dispatch to
+      # rebuild a release with a fixed build config.
       # The Codeception sources always come from the tag.
       - name: Checkout
         uses: actions/checkout@v7
