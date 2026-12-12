@@ -134,6 +134,11 @@ class ReflectionHelperTest extends \Codeception\PHPUnit\TestCase
             'null',
             ReflectionHelper::getDefaultValue(new ReflectionParameter($object->setMixed(...), 0))
         );
+
+        $this->assertSame(
+            "'a \$tring {\$x} http://x/y über'",
+            ReflectionHelper::getDefaultValue(new ReflectionParameter($object->setMessage(...), 0))
+        );
     }
 
     public function testPhpEncodeValue()

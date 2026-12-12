@@ -34,7 +34,7 @@ final class BuildCest
         $I->seeThisFileMatches("!^<\?php .*\n// phpcs:ignoreFile!");
         $I->seeInThisFile('seeFileFound(');
         // native mixed and void return type was added in codeception/lib-asserts:3
-        $I->seeThisFileMatches('!public function assertSame\((mixed )?\$expected, (mixed )?\$actual, string \$message = ""\)(: void)? \{!');
+        $I->seeThisFileMatches('!public function assertSame\((mixed )?\$expected, (mixed )?\$actual, string \$message = \'\'\)(: void)? \{!');
     }
 
     public function usesLiteralTypes(CliTester $I, Scenario $scenario)
@@ -327,6 +327,22 @@ final class BuildCest
         $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
         $I->seeInThisFile("*/\n    public function seeDirFound(#[\JetBrains\PhpStorm\Deprecated()] \$dir) {");
         $I->seeInThisFile("*/\n    public function canSeeDirFound(#[\JetBrains\PhpStorm\Deprecated()] \$dir) {");
+    }
+
+    public function generateStringDefaultValuesAsSingleQuotedLiterals(CliTester $I)
+    {
+        $I->wantToTest('string default values are not interpolated or escaped as JSON');
+
+        $cliHelperContents = file_get_contents(codecept_root_dir('tests/Support/Helper/CliHelper.php'));
+        $cliHelperContents = str_replace('public function seeDirFound($dir)', 'public function seeDirFound($dir, $message = \'a $tring {$x} http://x/y über\')', $cliHelperContents);
+        file_put_contents(codecept_root_dir('tests/Support/Helper/CliHelper.php'), $cliHelperContents);
+
+        $I->runShellCommand('php codecept build');
+        $I->seeInShellOutput('generated successfully');
+        $I->seeFileFound('CliTesterActions.php', 'tests/Support/_generated');
+        $I->seeInThisFile('public function seeDirFound($dir, $message = \'a $tring {$x} http://x/y über\') {');
+        $I->runShellCommand('php -l tests/Support/_generated/CliTesterActions.php');
+        $I->seeInShellOutput('No syntax errors detected');
     }
 
     public function generateAttributeForParameterAttributeWithMultipleParameters(CliTester $I, Scenario $scenario)

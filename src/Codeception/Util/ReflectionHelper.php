@@ -82,7 +82,9 @@ class ReflectionHelper
                 return $name;
             }
 
-            return self::phpEncodeValue($parameter->getDefaultValue());
+            $value = $parameter->getDefaultValue();
+
+            return is_string($value) ? var_export($value, true) : self::phpEncodeValue($value);
         }
 
         $type = $parameter->getType();
