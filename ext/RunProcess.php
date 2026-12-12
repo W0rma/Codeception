@@ -10,10 +10,16 @@ use Codeception\Exception\ExtensionException;
 use Codeception\Extension;
 use Symfony\Component\Process\Process;
 
+use function array_map;
 use function array_reverse;
 use function class_exists;
+use function file_get_contents;
+use function glob;
+use function implode;
 use function is_int;
+use function preg_split;
 use function sleep;
+use function trim;
 
 /**
  * Extension to start and stop processes per suite.
@@ -41,7 +47,8 @@ use function sleep;
  *             - java -jar ~/selenium-server.jar
  * ```
  *
- * In the end of a suite all launched processes will be stopped.
+ * In the end of a suite all launched processes will be stopped. On POSIX systems the processes started by them
+ * are sent a SIGTERM as well.
  *
  * To wait for the process to be launched use the `sleep` option. In this case you need configuration to be specified as object:
  *
@@ -114,9 +121,55 @@ class RunProcess extends Extension
                 continue;
             }
             $this->output->debug('[RunProcess] Stopping ' . $process->getCommandLine());
+            // collect the process tree first, a shell still running could react on its children being stopped
+            $descendantPids = $this->getDescendantPids($process->getPid());
             $process->stop();
+            foreach ($descendantPids as $descendantPid) {
+                // use the shell builtin, the kill binary is not installed in all Docker images
+                Process::fromShellCommandline('kill ' . $descendantPid)->run();
+            }
         }
         $this->processes = [];
+    }
+
+    /**
+     * On POSIX systems the command is run by "sh -c", so the started program can be a child
+     * of the shell which keeps running when only the shell is stopped.
+     *
+     * @return int[] parents before their children
+     */
+    private function getDescendantPids(?int $pid): array
+    {
+        if ($pid === null || DIRECTORY_SEPARATOR === '\\') {
+            return []; // on Windows Process::stop() already terminates the whole process tree
+        }
+        $descendantPids = [];
+        foreach ($this->getChildPids($pid) as $childPid) {
+            $descendantPids = [...$descendantPids, $childPid, ...$this->getDescendantPids($childPid)];
+        }
+        return $descendantPids;
+    }
+
+    /**
+     * @return int[]
+     */
+    private function getChildPids(int $pid): array
+    {
+        // pgrep is not installed in Debian based Docker images, so use procfs if available
+        $childrenFiles = glob("/proc/{$pid}/task/*/children") ?: [];
+        if ($childrenFiles !== []) {
+            $output = implode(' ', array_map(
+                fn(string $file): string => (string)@file_get_contents($file),
+                $childrenFiles
+            ));
+        } else {
+            $pgrep = new Process(['pgrep', '-P', (string)$pid]);
+            if ($pgrep->run() === 127) {
+                $this->output->debug('[RunProcess] pgrep not found, processes started by the command are not stopped');
+            }
+            $output = $pgrep->getOutput();
+        }
+        return array_map('intval', preg_split('#\s+#', trim($output), -1, PREG_SPLIT_NO_EMPTY));
     }
 
     /**
