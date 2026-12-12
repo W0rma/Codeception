@@ -82,9 +82,7 @@ class ReflectionHelper
                 return $name;
             }
 
-            $value = $parameter->getDefaultValue();
-
-            return is_string($value) ? var_export($value, true) : self::phpEncodeValue($value);
+            return self::phpEncodeValue($parameter->getDefaultValue());
         }
 
         $type = $parameter->getType();
@@ -104,9 +102,7 @@ class ReflectionHelper
 
     public static function phpEncodeValue(mixed $value): string
     {
-        return is_array($value)
-            ? self::phpEncodeArray($value)
-            : (is_string($value) ? json_encode($value, JSON_THROW_ON_ERROR) : var_export($value, true));
+        return is_array($value) ? self::phpEncodeArray($value) : var_export($value, true);
     }
 
     /**
