@@ -117,19 +117,18 @@ final class TestOrder
             $needs[$signature] = [...$needs[$signature] ?? [], ...self::dependenciesOf($test)];
             $last[$signature] = $position;
         }
-        foreach ($needs as $start => $dependencies) {
-            if (isset($cycles[$start]) || !array_any($dependencies, static fn(string $name) => ($last[$name] ?? -1) >= $last[$start])) {
-                continue;
-            }
+        // in the order of resolveDependencies(), each circle has a test that depends on one that isn't before it
+        if (!array_any(array_keys($needs), static fn(string $start) => array_any($needs[$start], static fn(string $name) => ($last[$name] ?? -1) >= $last[$start]))) {
+            return [];
+        }
+        // circles can overlap, so each test looks for its own shortest one
+        foreach (array_keys($needs) as $start) {
             $paths = [$start => []];
             for ($queue = [$start]; $queue && !isset($cycles[$start]);) {
                 $name = array_shift($queue);
                 foreach (array_intersect($needs[$name], array_keys($needs)) as $needed) {
                     if ($needed === $start) {
-                        $cycle = [$start, ...$paths[$name]];
-                        foreach ($cycle as $i => $member) {
-                            $cycles[$member] ??= [...array_slice($cycle, $i + 1), ...array_slice($cycle, 0, $i)];
-                        }
+                        $cycles[$start] = $paths[$name];
                         break;
                     }
                     if (!isset($paths[$needed])) {

@@ -7,6 +7,7 @@
 
 **Behaviour changes:**
 
+* Each test in overlapping circles of dependencies is an error and tells its own shortest circle. Some of them were skipped as if they depended on a test that failed ([#5318](https://github.com/Codeception/Codeception/issues/5318))
 * Listeners of `suite.after` and later events get the name of the class instead of the text of such objects and constraints from steps of passed tests. The output of steps and all reports show the text as before. Extensions that need it can read it at `test.end`
 
 #### 6.0.0-RC3

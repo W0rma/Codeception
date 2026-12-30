@@ -119,6 +119,7 @@ final class ResultsCest
     #[Examples('#[C\Depends("testA")] function testA() {}', ['itself'], 'Tests: 1, Assertions: 0, Errors: 1.')]
     #[Examples('#[C\Depends("testB")] function testA() {} #[C\Depends("testA")] function testB() {}', ['itself, through ATest:testA', 'itself, through ATest:testB'], 'Tests: 2, Assertions: 0, Errors: 2.')]
     #[Examples('#[C\Depends("testC")] function testA() {} #[C\Depends("testA")] function testB() {} #[C\Depends("testB")] function testC() {} #[C\Depends("testA")] function testD() {}', ['itself, through ATest:testC, ATest:testB', 'depends on ATest:testA to pass'], 'Tests: 4, Assertions: 0, Errors: 3, Skipped: 1.')]
+    #[Examples('#[C\Depends("testX")] function testZ() {} #[C\Depends("testY")] function testX() {} #[C\Depends("testZ"), C\Depends("testW")] function testY() {} #[C\Depends("testY")] function testW() {}', ['itself, through ATest:testX, ATest:testY', 'itself, through ATest:testY, ATest:testZ', 'itself, through ATest:testW'], 'Tests: 4, Assertions: 0, Errors: 4.')]
     public function failsIfATestDependsOnItself(CliTester $I, Example $example): void
     {
         $I->amInAProject('suites: {Unit: {}}');
